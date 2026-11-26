@@ -193,6 +193,15 @@ inline size_t estimate_batch_scratch_bytes(const BatchGeom& g, int B) {
     return t;
 }
 
+// The VRAM the plan keeps free for other programs: --vram-reserve-mib when it asks for more than the engine's own reserve
+// (512 MiB on a discrete card, 1 GiB on unified memory), else the engine's own.  Unset (-1) or 0 never shrinks it, so a start
+// without the flag plans exactly what it planned before.  The CUDA backend folds the same flag into its model load
+// (ink_cuda_backend.cu, min_reserve_bytes); the single-GPU HIP plan reads it through this rule.
+inline size_t honoured_reserve_bytes(size_t base_bytes, int vram_reserve_mib) {
+    const size_t asked = vram_reserve_mib > 0 ? (static_cast<size_t>(vram_reserve_mib) << 20) : 0u;
+    return asked > base_bytes ? asked : base_bytes;
+}
+
 // Bytes of expert bodies a card may take: the card minus the runtime's reserve, the weights already in it, the K/V of every slot that will run (no
 // cap: 32 clients need 32 slots) and the batch scratch, minus a margin. 0 when nothing is left (the experts then go to RAM).
 inline size_t plan_expert_vram_budget(size_t card_bytes, size_t reserve_bytes, size_t resident_bytes, size_t kv_bytes_all_slots,

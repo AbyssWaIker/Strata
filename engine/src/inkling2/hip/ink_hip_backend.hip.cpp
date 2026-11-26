@@ -597,6 +597,19 @@ public:
         if (!hip_ok(hipStreamCreateWithFlags(&stream_, hipStreamNonBlocking), "hipStreamCreate", err)) return false;
 
         mem_info_ = query_device_memory(gpu0_id_);
+        // --vram-reserve-mib on one card: the CUDA backend passes it into its model load, and the server tells AMD desktop
+        // users to set it (desktop_vram_note, docs/AMD_HIP.md), but this backend read the flag only for the dual-GPU budget,
+        // so on a single card it was parsed and dropped and the expert plan filled the VRAM it was meant to keep free.
+        {
+            const size_t kept = ink2::honoured_reserve_bytes(mem_info_.reserve_bytes, opts.vram_reserve_mib);
+            if (kept != mem_info_.reserve_bytes) {
+                std::fprintf(stderr, "[ink-hip] --vram-reserve-mib %d: %.0f MiB of the card kept free for other programs "
+                                     "(the engine's own reserve is %.0f MiB)\n",
+                             opts.vram_reserve_mib, static_cast<double>(kept) / 1048576.0,
+                             static_cast<double>(mem_info_.reserve_bytes) / 1048576.0);
+                mem_info_.reserve_bytes = kept;
+            }
+        }
 #if defined(__linux__)
         if (mem_info_.is_uma) {
             if (std::FILE* osf = std::fopen("/proc/sys/kernel/osrelease", "r")) {
